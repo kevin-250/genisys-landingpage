@@ -140,7 +140,8 @@ export async function clearReleases() {
 /* ---------- Desktop apps: accounts, error reports, user reports (per product) ---------- */
 
 export type PcSpecs = { os?: string; cpu?: string; cores?: number; ramGB?: number; gpu?: string; screen?: string; disk?: { sizeGB?: number; freeGB?: number } };
-export type AppUser = { email: string; name?: string; theme?: string; installId: string; version?: string; os?: string; specs?: PcSpecs; at: number };
+export type GithubProfile = { login: string; id?: number; avatar?: string; company?: string; location?: string; followers?: number; publicRepos?: number; createdAt?: string };
+export type AppUser = { email: string; name?: string; theme?: string; installId: string; version?: string; os?: string; specs?: PcSpecs; github?: GithubProfile; at: number };
 export type AppError = { kind: string; message: string; stack?: string; installId?: string; version?: string; os?: string; at: number };
 export type AppReport = { type: string; message: string; email?: string; name?: string; installId?: string; version?: string; os?: string; at: number };
 

@@ -254,17 +254,27 @@ function UserCard({ u }: { u: AppUser }) {
   return (
     <li className="card adm-user">
       <div className="adm-user-h">
-        <span className="adm-avatar" aria-hidden="true">{(u.name || u.email)[0].toUpperCase()}</span>
+        {u.github?.avatar
+          ? <img className="adm-avatar" src={u.github.avatar} alt="" width="40" height="40" />
+          : <span className="adm-avatar" aria-hidden="true">{(u.name || u.email)[0].toUpperCase()}</span>}
         <div>
           <b>{u.name || "No name"}</b>
           <a href={`mailto:${u.email}`}>{u.email}</a>
+          {u.github && <a href={`https://github.com/${u.github.login}`} rel="noopener noreferrer">github.com/{u.github.login}</a>}
         </div>
       </div>
       <dl className="adm-facts">
         <div><dt>Version</dt><dd>{u.version ? `v${u.version}` : "—"}</dd></div>
         <div><dt>Theme</dt><dd>{u.theme ?? "—"}</dd></div>
         <div><dt>Joined</dt><dd>{date(u.at)}</dd></div>
+        <div><dt>Signed in</dt><dd>{u.github ? "GitHub" : "Email"}</dd></div>
       </dl>
+      {u.github && (
+        <ul className="adm-chips" aria-label="GitHub">
+          {[u.github.company, u.github.location, u.github.followers != null && `${fmt(u.github.followers)} followers`, u.github.publicRepos != null && `${fmt(u.github.publicRepos)} repos`, u.github.createdAt && `on GitHub since ${u.github.createdAt.slice(0, 4)}`]
+            .filter(Boolean).map((c) => <li key={String(c)}>{c}</li>)}
+        </ul>
+      )}
       {chips.length > 0 && <ul className="adm-chips" aria-label="PC">{chips.map((c) => <li key={c}>{c}</li>)}</ul>}
     </li>
   );
