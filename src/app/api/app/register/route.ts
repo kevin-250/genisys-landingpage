@@ -19,7 +19,7 @@ function githubOf(v: unknown): GithubProfile | undefined {
   const o = v as Record<string, unknown>;
   const login = str(o.login, 39);
   if (!login || !/^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$/.test(login)) return undefined;
-  const avatar = str(o.avatar, 200);
+  const avatar = str(o.avatarUrl ?? o.avatar, 200); // Argus sends avatarUrl
   return {
     login, id: num(o.id, 1e12), avatar: avatar?.startsWith("https://avatars.githubusercontent.com/") ? avatar : undefined,
     company: str(o.company, 100), location: str(o.location, 100), followers: num(o.followers, 1e9), publicRepos: num(o.publicRepos, 1e7), createdAt: str(o.createdAt, 30),
