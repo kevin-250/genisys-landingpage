@@ -42,6 +42,16 @@ function memRun([op, key, ...args]: Cmd): unknown {
     case "LTRIM":
       mem.set(k, list().slice(Number(args[0]), Number(args[1]) + 1));
       return "OK";
+    case "SADD": {
+      const s = new Set(list());
+      const had = s.has(String(args[0]));
+      mem.set(k, [...s.add(String(args[0]))]);
+      return had ? 0 : 1;
+    }
+    case "SCARD":
+      return list().length;
+    case "EXPIRE":
+      return 1; // in-memory data never outlives the dev process anyway
     case "DEL":
       return mem.delete(k) ? 1 : 0;
     case "LRANGE":
@@ -70,20 +80,41 @@ async function run(cmds: Cmd[]): Promise<unknown[]> {
 const day = (d = new Date()) => d.toISOString().slice(0, 10); // UTC day
 const KEY = { visit: "visits", download: "downloads" } as const;
 
-export async function track(type: keyof typeof KEY) {
-  await run([["INCR", KEY[type]], ["INCR", `${KEY[type]}:${day()}`]]);
+/** Two products share this database: Genisys keeps the original key names, Argus's keys start with "argus:". */
+export type AppId = "genisys" | "argus";
+export const APPS: AppId[] = ["genisys", "argus"];
+const k = (app: AppId, key: string) => (app === "argus" ? `argus:${key}` : key);
+/** Which product a desktop-app request came from: Argus sends app "gargantua" (its old name) or "argus". */
+export const appOf = (v: unknown): AppId => (v === "argus" || v === "gargantua" ? "argus" : "genisys");
+
+export async function track(type: keyof typeof KEY, app: AppId = "genisys") {
+  await run([["INCR", k(app, KEY[type])], ["INCR", k(app, `${KEY[type]}:${day()}`)]]);
 }
 
 /** Totals plus the last `n` days (oldest first). */
-export async function stats(n = 14) {
+export async function stats(n = 14, app: AppId = "genisys") {
   const days = Array.from({ length: n }, (_, i) => day(new Date(Date.now() - (n - 1 - i) * 86_400_000)));
-  const [vals] = (await run([["MGET", "visits", "downloads", ...days.map((d) => `visits:${d}`), ...days.map((d) => `downloads:${d}`)]])) as unknown[][];
+  const keys = ["visits", "downloads", ...days.map((d) => `visits:${d}`), ...days.map((d) => `downloads:${d}`)].map((x) => k(app, x));
+  const [vals] = (await run([["MGET", ...keys]])) as unknown[][];
   const num = (v: unknown) => Number(v ?? 0) || 0;
   return {
     visits: num(vals[0]),
     downloads: num(vals[1]),
     days: days.map((d, i) => ({ day: d, visits: num(vals[2 + i]), downloads: num(vals[2 + n + i]) })),
   };
+}
+
+/** Daily check-in from the app: one install counts once per day. Kept 120 days. */
+export async function markActive(installId: string, app: AppId) {
+  const key = k(app, `active:${day()}`);
+  await run([["SADD", key, installId], ["EXPIRE", key, 120 * 86_400]]);
+}
+
+/** Installs that opened the app on each of the last `n` days (oldest first). */
+export async function activeDays(n: number, app: AppId) {
+  const days = Array.from({ length: n }, (_, i) => day(new Date(Date.now() - (n - 1 - i) * 86_400_000)));
+  const counts = (await run(days.map((d) => ["SCARD", k(app, `active:${d}`)]))) as number[];
+  return counts.map((c) => Number(c) || 0);
 }
 
 export async function releases(limit = 20): Promise<Release[]> {
@@ -106,7 +137,7 @@ export async function clearReleases() {
   await run([["DEL", "releases"]]);
 }
 
-/* ---------- Desktop app: accounts, error reports, user reports ---------- */
+/* ---------- Desktop apps: accounts, error reports, user reports (per product) ---------- */
 
 export type PcSpecs = { os?: string; cpu?: string; cores?: number; ramGB?: number; gpu?: string; screen?: string; disk?: { sizeGB?: number; freeGB?: number } };
 export type AppUser = { email: string; name?: string; theme?: string; installId: string; version?: string; os?: string; specs?: PcSpecs; at: number };
@@ -116,38 +147,56 @@ export type AppReport = { type: string; message: string; email?: string; name?: 
 const parse = <T>(rows: unknown) => ((rows as string[] | null) ?? []).map((r) => JSON.parse(r) as T);
 
 /** One entry per email, so reinstalling never counts a user twice. */
-export async function saveUser(u: AppUser) {
-  const [isNew] = (await run([["HSET", "users", u.email, JSON.stringify(u)]])) as number[];
-  if (isNew === 1) await run([["INCR", `signups:${day()}`]]);
+export async function saveUser(u: AppUser, app: AppId = "genisys") {
+  const [isNew] = (await run([["HSET", k(app, "users"), u.email, JSON.stringify(u)]])) as number[];
+  if (isNew === 1) await run([["INCR", k(app, `signups:${day()}`)]]);
 }
 
-export async function listUsers(): Promise<AppUser[]> {
-  const [flat] = (await run([["HGETALL", "users"]])) as string[][];
+export async function listUsers(app: AppId = "genisys"): Promise<AppUser[]> {
+  const [flat] = (await run([["HGETALL", k(app, "users")]])) as string[][];
   const users: AppUser[] = [];
   for (let i = 1; i < (flat ?? []).length; i += 2) users.push(JSON.parse(flat[i]) as AppUser);
   return users.sort((a, b) => b.at - a.at);
 }
 
-export async function appCounts() {
-  const [users, errors, reports] = (await run([["HLEN", "users"], ["LLEN", "errors"], ["LLEN", "reports"]])) as number[];
+export async function appCounts(app: AppId = "genisys") {
+  const [users, errors, reports] = (await run([["HLEN", k(app, "users")], ["LLEN", k(app, "errors")], ["LLEN", k(app, "reports")]])) as number[];
   return { users: Number(users) || 0, errors: Number(errors) || 0, reports: Number(reports) || 0 };
 }
 
-export async function addError(e: AppError) {
-  await run([["LPUSH", "errors", JSON.stringify(e)], ["LTRIM", "errors", 0, 499]]);
+export async function addError(e: AppError, app: AppId = "genisys") {
+  await run([["LPUSH", k(app, "errors"), JSON.stringify(e)], ["LTRIM", k(app, "errors"), 0, 499]]);
 }
-export async function listErrors(limit = 200) {
-  const [rows] = await run([["LRANGE", "errors", 0, limit - 1]]);
+export async function listErrors(limit = 200, app: AppId = "genisys") {
+  const [rows] = await run([["LRANGE", k(app, "errors"), 0, limit - 1]]);
   return parse<AppError>(rows);
 }
-export async function clearErrors() {
-  await run([["DEL", "errors"]]);
+export async function clearErrors(app: AppId = "genisys") {
+  await run([["DEL", k(app, "errors")]]);
 }
 
-export async function addReport(r: AppReport) {
-  await run([["LPUSH", "reports", JSON.stringify(r)], ["LTRIM", "reports", 0, 999]]);
+export async function addReport(r: AppReport, app: AppId = "genisys") {
+  await run([["LPUSH", k(app, "reports"), JSON.stringify(r)], ["LTRIM", k(app, "reports"), 0, 999]]);
 }
-export async function listReports(limit = 200) {
-  const [rows] = await run([["LRANGE", "reports", 0, limit - 1]]);
+export async function listReports(limit = 200, app: AppId = "genisys") {
+  const [rows] = await run([["LRANGE", k(app, "reports"), 0, limit - 1]]);
   return parse<AppReport>(rows);
+}
+
+/* ---------- Desktop app: conversations shared for training (opt-in in the app's Settings) ---------- */
+
+export type AppChat = {
+  ask: string; answer?: string; route?: string; action?: string; params?: string; ok: boolean;
+  ms?: number; modelCalls?: number; mode?: string; installId?: string; version?: string; os?: string; at: number;
+};
+
+export async function addChat(c: AppChat) {
+  await run([["LPUSH", "chats", JSON.stringify(c)], ["LTRIM", "chats", 0, 4999]]);
+}
+export async function listChats(limit = 5000) {
+  const [rows] = await run([["LRANGE", "chats", 0, limit - 1]]);
+  return parse<AppChat>(rows);
+}
+export async function clearChats() {
+  await run([["DEL", "chats"]]);
 }

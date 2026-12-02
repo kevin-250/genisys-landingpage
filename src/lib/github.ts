@@ -1,13 +1,15 @@
 // The desktop app's releases live on GitHub (published from the app repo with `npm run release`).
 export const APP_REPO = "kevin-250/genisys-app";
+// Argus (the agents app) is a second product shown in the same admin.
+export const ARGUS_REPO = "kevin-250/Gargantua-app";
 // The release script always uploads the installer under this name, so this link always serves the newest version.
 export const LATEST_EXE = `https://github.com/${APP_REPO}/releases/latest/download/Genisys-Setup.exe`;
 
 export type GhRelease = { tag: string; at: string; url: string; exe?: string; downloads: number };
 
 /** Newest first. Cached 5 min so the public API's 60 requests/hour limit is never hit. */
-export async function githubReleases(): Promise<GhRelease[]> {
-  const res = await fetch(`https://api.github.com/repos/${APP_REPO}/releases?per_page=20`, {
+export async function githubReleases(repo = APP_REPO): Promise<GhRelease[]> {
+  const res = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=20`, {
     headers: { Accept: "application/vnd.github+json" },
     next: { revalidate: 300 },
   });

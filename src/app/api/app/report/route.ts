@@ -1,5 +1,5 @@
 import { bad, isEmail, meta, readBody, str, stored } from "@/lib/appApi";
-import { addReport } from "@/lib/store";
+import { addReport, appOf } from "@/lib/store";
 
 const TYPES = ["idea", "bug", "question", "other"];
 
@@ -12,6 +12,6 @@ export async function POST(req: Request) {
   const type = TYPES.includes(String(b.type)) ? String(b.type) : "other";
   const email = str(b.email, 254)?.toLowerCase();
   return stored(() =>
-    addReport({ ...meta(b), type, message, email: isEmail(email) ? email : undefined, name: str(b.name, 60) }),
+    addReport({ ...meta(b), type, message, email: isEmail(email) ? email : undefined, name: str(b.name, 60) }, appOf(b.app)),
   );
 }

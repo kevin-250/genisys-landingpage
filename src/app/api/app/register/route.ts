@@ -1,5 +1,5 @@
 import { bad, isEmail, meta, readBody, str, stored } from "@/lib/appApi";
-import { saveUser, type PcSpecs } from "@/lib/store";
+import { appOf, saveUser, type PcSpecs } from "@/lib/store";
 
 const num = (v: unknown, max: number) => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= max ? Math.round(v) : undefined);
 // PC specs from the app (untrusted): only known fields, size-limited.
@@ -22,6 +22,6 @@ export async function POST(req: Request) {
   const m = meta(b);
   if (!m.installId) return bad("missing installId");
   return stored(() =>
-    saveUser({ ...m, installId: m.installId!, email, name: str(b.name, 60), theme: str(b.theme, 10), specs: specsOf(b.specs) }),
+    saveUser({ ...m, installId: m.installId!, email, name: str(b.name, 60), theme: str(b.theme, 10), specs: specsOf(b.specs) }, appOf(b.app)),
   );
 }

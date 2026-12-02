@@ -1,4 +1,8 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is([data-theme="dark"] *));
 
 /* Tokens copied from the Genisys app (my-app/index.html) so the site and the app look the same. */
 :root,
@@ -678,6 +682,13 @@ h2 { font-size: clamp(30px, 4.6vw, 54px); line-height: 1.08; font-weight: 600; l
 .adm-filter a { flex: none; padding: 8px 14px; border-radius: 999px; font-size: 13.5px; font-weight: 600; text-decoration: none; color: var(--muted) !important;
   background: color-mix(in srgb, var(--text) 6%, transparent); }
 .adm-filter a[aria-current="page"] { color: var(--accent-ink) !important; background: var(--accent); }
+.adm-chat-kpi { display: block; margin-top: 4px; font-size: 26px; }
+.adm-chat-q { margin-left: auto; min-width: 180px; padding: 6px 10px; border: 1px solid color-mix(in srgb, var(--text) 18%, transparent); border-radius: 8px; background: transparent; color: inherit; font: inherit; }
+.adm-table-w { overflow-x: auto; }
+.adm-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.adm-table th, .adm-table td { padding: 8px 10px; text-align: left; border-bottom: 1px solid color-mix(in srgb, var(--text) 10%, transparent); }
+.adm-table th { color: var(--muted); font-weight: 600; white-space: nowrap; }
+.adm-table td:first-child { overflow-wrap: anywhere; }
 .adm-feed { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .adm-feed > li { padding: 16px 18px; min-width: 0; }
 .adm-feed-h { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; }
@@ -804,3 +815,40 @@ h2 { font-size: clamp(30px, 4.6vw, 54px); line-height: 1.08; font-weight: 600; l
 .nv-code b { color: var(--blue); font-weight: 500; } .nv-code em { color: #23784a; font-style: normal; } [data-theme="dark"] .nv-code em { color: var(--green); }
 .reveal.in .nv-row, .reveal.in .nv-provs span, .reveal.in .nv-code span { animation: rise .4s cubic-bezier(.2, .7, .2, 1) both; animation-delay: calc(var(--i) * 140ms + .4s); }
 .nv-search { gap: 6px; } .nv-search .nv-row { padding: 4px 8px; }
+
+/* shadcn/ui: its colour names point at the Genisys tokens above, so components follow the site theme. */
+@theme inline {
+  --font-sans: var(--ui);
+  --font-heading: var(--display);
+  --font-mono: var(--mono);
+  --color-background: var(--bg);
+  --color-foreground: var(--text);
+  --color-card: var(--card);
+  --color-card-foreground: var(--text);
+  --color-popover: var(--card);
+  --color-popover-foreground: var(--text);
+  --color-primary: var(--accent);
+  --color-primary-foreground: var(--accent-ink);
+  --color-secondary: var(--code);
+  --color-secondary-foreground: var(--text);
+  --color-muted: var(--code);
+  --color-muted-foreground: var(--muted);
+  --color-accent: var(--line);
+  --color-accent-foreground: var(--text);
+  --color-destructive: var(--red);
+  --color-border: var(--line);
+  --color-input: var(--line2);
+  --color-ring: var(--dim);
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
+  --radius-2xl: 18px;
+}
+
+/* Admin: Genisys / Argus product switch under the top bar */
+.adm-app { display: flex; gap: 6px; margin-top: 16px; }
+.adm-app button { padding: 8px 16px; border: 0; border-radius: 999px; cursor: pointer; font: 600 13.5px var(--ui);
+  color: var(--muted); background: color-mix(in srgb, var(--text) 6%, transparent); }
+.adm-app button:hover { color: var(--text); }
+.adm-app button[aria-pressed="true"] { color: var(--accent-ink); background: var(--accent); }

@@ -2,8 +2,8 @@
 
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { COOKIE, PASSWORD, TOKEN, isAdmin } from "@/lib/admin";
-import { addRelease as saveRelease, clearErrors, clearReleases } from "@/lib/store";
+import { APP_COOKIE, COOKIE, PASSWORD, TOKEN, isAdmin } from "@/lib/admin";
+import { addRelease as saveRelease, appOf, clearChats, clearErrors, clearReleases } from "@/lib/store";
 
 export async function login(form: FormData) {
   if (form.get("password") !== PASSWORD) redirect("/admin?error=1");
@@ -41,8 +41,21 @@ export async function switchToGithub() {
   redirect("/admin?tab=releases&auto=1");
 }
 
-export async function clearAppErrors() {
+export async function clearAppErrors(form: FormData) {
   if (!(await isAdmin())) redirect("/admin");
-  await clearErrors();
+  await clearErrors(appOf(form.get("app")));
   redirect("/admin?tab=errors");
+}
+
+export async function clearAppChats() {
+  if (!(await isAdmin())) redirect("/admin");
+  await clearChats();
+  redirect("/admin?tab=chats");
+}
+
+/** Switches the whole admin between Genisys and Argus data. */
+export async function switchApp(form: FormData) {
+  if (!(await isAdmin())) redirect("/admin");
+  (await cookies()).set(APP_COOKIE, appOf(form.get("app")), { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/admin", maxAge: 60 * 60 * 24 * 365 });
+  redirect("/admin");
 }
