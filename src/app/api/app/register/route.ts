@@ -35,6 +35,7 @@ export async function POST(req: Request) {
   const m = meta(b);
   if (!m.installId) return bad("missing installId");
   return stored(() =>
-    saveUser({ ...m, installId: m.installId!, email, name: str(b.name, 60), theme: str(b.theme, 10), specs: specsOf(b.specs), github: githubOf(b.github) }, appOf(b.app)),
+    saveUser({ ...m, installId: m.installId!, email, name: str(b.name, 60), theme: str(b.theme, 10), specs: specsOf(b.specs), github: githubOf(b.github),
+      onboarded: typeof b.onboarded === "boolean" ? b.onboarded : undefined }, appOf(b.app)),
   );
 }

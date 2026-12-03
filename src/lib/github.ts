@@ -5,7 +5,9 @@ export const ARGUS_REPO = "kevin-250/Gargantua-app";
 // The release script always uploads the installer under this name, so this link always serves the newest version.
 export const LATEST_EXE = `https://github.com/${APP_REPO}/releases/latest/download/Genisys-Setup.exe`;
 
-export type GhRelease = { tag: string; at: string; url: string; exe?: string; downloads: number };
+/** downloads: the .exe only; installs: every installer file (exe, Mac zips, AppImage, deb, rpm, Arch), as GitHub counts them. */
+export type GhRelease = { tag: string; at: string; url: string; exe?: string; downloads: number; installs: number };
+const INSTALLER = /\.(exe|zip|appimage|deb|rpm|zst|dmg|msi)$/i;
 
 /** Newest first. Cached 5 min so the public API's 60 requests/hour limit is never hit. */
 export async function githubReleases(repo = APP_REPO): Promise<GhRelease[]> {
@@ -22,6 +24,7 @@ export async function githubReleases(repo = APP_REPO): Promise<GhRelease[]> {
     .filter((r) => !r.draft && !r.prerelease)
     .map((r) => {
       const exe = r.assets.find((a) => a.name.toLowerCase().endsWith(".exe"));
-      return { tag: r.tag_name, at: r.published_at, url: r.html_url, exe: exe?.browser_download_url, downloads: exe?.download_count ?? 0 };
+      const installs = r.assets.filter((a) => INSTALLER.test(a.name)).reduce((t, a) => t + a.download_count, 0);
+      return { tag: r.tag_name, at: r.published_at, url: r.html_url, exe: exe?.browser_download_url, downloads: exe?.download_count ?? 0, installs };
     });
 }

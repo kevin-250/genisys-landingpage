@@ -3,7 +3,7 @@ import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { APP_COOKIE, isAdmin } from "@/lib/admin";
 import { cookies } from "next/headers";
-import { activeDays, appCounts, listChats, listErrors, listReports, listUsers, releases, stats, storageConnected, type AppChat, type AppError, type AppId, type AppUser } from "@/lib/store";
+import { activeDays, appCounts, installStats, listChats, listErrors, listReports, listUsers, releases, stats, storageConnected, type AppChat, type AppError, type AppId, type AppUser } from "@/lib/store";
 import { ARGUS_REPO, githubReleases, LATEST_EXE } from "@/lib/github";
 import { addRelease, clearAppChats, clearAppErrors, login, logout, switchApp, switchToGithub } from "./actions";
 import { BarChart, Change, TrendChart } from "./charts";
@@ -128,13 +128,14 @@ function Head({ title, note, children }: { title: string; note?: string; childre
 
 async function Overview({ errors, reports, range, app }: { errors: AppError[]; reports: Awaited<ReturnType<typeof listReports>>; range: number; app: AppId }) {
   // twice the range: the older half is the "previous period" for the change arrows
-  const [s, c, manual, gh, users, active] = await Promise.all([
+  const [s, c, manual, gh, users, active, inst] = await Promise.all([
     stats(range * 2, app),
     appCounts(app),
     app === "genisys" ? releases(1) : [], // only the Genisys site has a manual download link
     githubReleases(PRODUCT[app].repo).catch(() => null),
     listUsers(app),
     activeDays(range * 2, app),
+    app === "argus" ? installStats(range * 2, app) : null, // only Argus sends the first-launch install ping
   ]);
   const prev = s.days.slice(0, range), cur = s.days.slice(range);
   const days = cur.map((d) => d.day);
@@ -148,6 +149,9 @@ async function Overview({ errors, reports, range, app }: { errors: AppError[]; r
   const groups = groupErrors(errors).slice(0, 3);
   const total = (a: number[]) => a.reduce((t, n) => t + n, 0);
   const activeNow = active.slice(range), today = activeNow.at(-1) ?? 0;
+  // Argus: real installer downloads as GitHub counts them (every OS, all releases, all time), not clicks on /download.
+  const ghDownloads = app === "argus" && gh ? gh.reduce((t, r) => t + r.installs, 0) : null;
+  const newInstalls = inst ? inst.days.slice(range) : [], newInstallsBefore = inst ? inst.days.slice(0, range) : [];
   return (
     <>
       <Head title="Overview" note={live ? `Live version ${live} · ${manual[0] ? "manual link" : "automatic from GitHub"}` : undefined}>
@@ -157,12 +161,16 @@ async function Overview({ errors, reports, range, app }: { errors: AppError[]; r
       </Head>
       <div className="adm-kpis">
         <Kpi label="Visits" value={fmt(visits)} change={<Change now={visits} before={sum(prev, "visits")} />} />
-        <Kpi label="Downloads" value={fmt(downloads)} change={<Change now={downloads} before={sum(prev, "downloads")} />} />
+        {app === "argus" ? (
+          <Kpi label="Downloads" value={ghDownloads === null ? "—" : fmt(ghDownloads)} change={<span>{ghDownloads === null ? "GitHub unreachable" : "all time, on GitHub"}</span>} />
+        ) : (
+          <Kpi label="Downloads" value={fmt(downloads)} change={<Change now={downloads} before={sum(prev, "downloads")} />} />
+        )}
         <Kpi label="New users" value={fmt(total(newUsers))} change={<Change now={total(newUsers)} before={total(newBefore)} />} />
-        <Kpi label="Visit → download" value={`${rate}%`} change={<Change now={rate} before={ratePrev} />} />
+        <Kpi label={app === "argus" ? "Visit → download click" : "Visit → download"} value={`${rate}%`} change={<Change now={rate} before={ratePrev} />} />
         {total(active) > 0 && <Kpi label="Active today" value={fmt(today)} change={<Change now={today} before={activeNow.at(-2) ?? 0} />} />}
       </div>
-      <p className="adm-alltime">Last {range} days vs the {range} before · all time: <b>{fmt(s.visits)}</b> visits · <b>{fmt(s.downloads)}</b> downloads · <b>{fmt(c.users)}</b> users</p>
+      <p className="adm-alltime">Last {range} days vs the {range} before · all time: <b>{fmt(s.visits)}</b> visits · <b>{fmt(ghDownloads ?? s.downloads)}</b> downloads · <b>{fmt(c.users)}</b> users</p>
 
       <section className="card adm-card" aria-label={`Visits and downloads, last ${range} days`}>
         <div className="adm-card-h">
@@ -179,6 +187,16 @@ async function Overview({ errors, reports, range, app }: { errors: AppError[]; r
         <div className="adm-card-h"><h2>New users</h2><small>{fmt(total(newUsers))} in {range} days</small></div>
         <BarChart days={days} values={newUsers} label="New users" color="var(--sun)" />
       </section>
+
+      {inst && (
+        <section className="card adm-card" aria-label={`Installs, last ${range} days`}>
+          <div className="adm-card-h">
+            <h2>Installs</h2>
+            <small>{fmt(inst.total)} unique · {fmt(total(newInstalls))} new in {range} days <Change now={total(newInstalls)} before={total(newInstallsBefore)} /></small>
+          </div>
+          <BarChart days={days} values={newInstalls} label="New installs" color="var(--pink)" />
+        </section>
+      )}
 
       {total(activeNow) > 0 && (
         <section className="card adm-card" aria-label={`Daily active installs, last ${range} days`}>
@@ -231,9 +249,13 @@ async function Users({ q, app }: { q: string; app: AppId }) {
   const all = (await listUsers(app)).sort((a, b) => b.at - a.at);
   const needle = q.trim().toLowerCase();
   const users = needle ? all.filter((u) => `${u.email} ${u.name ?? ""}`.toLowerCase().includes(needle)) : all;
+  const unfinished = all.filter((u) => u.onboarded === false).length;
   return (
     <>
-      <Head title={`Users · ${fmt(all.length)}`} note="Accounts from the app's first-run setup, newest first." />
+      <Head
+        title={`Users · ${fmt(all.length)}`}
+        note={`Accounts from the app's first-run setup, newest first.${unfinished ? ` ${fmt(unfinished)} signed in but didn't finish onboarding.` : ""}`}
+      />
       <form className="adm-search" role="search">
         <input type="hidden" name="tab" value="users" />
         <input name="q" type="search" defaultValue={q} placeholder="Search name or email" aria-label="Search users" />
@@ -258,7 +280,7 @@ function UserCard({ u }: { u: AppUser }) {
           ? <img className="adm-avatar" src={u.github.avatar} alt="" width="40" height="40" />
           : <span className="adm-avatar" aria-hidden="true">{(u.name || u.email)[0].toUpperCase()}</span>}
         <div>
-          <b>{u.name || "No name"}</b>
+          <b>{u.name || "No name"}{u.onboarded === false && <span className="adm-unfinished">Didn&apos;t finish onboarding</span>}</b>
           <a href={`mailto:${u.email}`}>{u.email}</a>
           {u.github && <a href={`https://github.com/${u.github.login}`} rel="noopener noreferrer">github.com/{u.github.login}</a>}
         </div>

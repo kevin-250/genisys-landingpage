@@ -117,6 +117,19 @@ export async function activeDays(n: number, app: AppId) {
   return counts.map((c) => Number(c) || 0);
 }
 
+/** First launch of an install: each installId counts once, ever (a set per app), plus a count of new installs per day. */
+export async function markInstall(installId: string, app: AppId) {
+  const [isNew] = (await run([["SADD", k(app, "installs"), installId]])) as number[];
+  if (isNew === 1) await run([["INCR", k(app, `installs:${day()}`)]]);
+}
+
+/** Unique installs all time, and new installs on each of the last `n` days (oldest first). */
+export async function installStats(n: number, app: AppId) {
+  const days = Array.from({ length: n }, (_, i) => day(new Date(Date.now() - (n - 1 - i) * 86_400_000)));
+  const [total, perDay] = (await run([["SCARD", k(app, "installs")], ["MGET", ...days.map((d) => k(app, `installs:${d}`))]])) as [number, unknown[]];
+  return { total: Number(total) || 0, days: (perDay ?? []).map((v) => Number(v ?? 0) || 0) };
+}
+
 export async function releases(limit = 20): Promise<Release[]> {
   const [rows] = (await run([["LRANGE", "releases", 0, limit - 1]])) as string[][];
   return (rows ?? []).map((r) => JSON.parse(r) as Release);
@@ -141,7 +154,8 @@ export async function clearReleases() {
 
 export type PcSpecs = { os?: string; cpu?: string; cores?: number; ramGB?: number; gpu?: string; screen?: string; disk?: { sizeGB?: number; freeGB?: number } };
 export type GithubProfile = { login: string; id?: number; avatar?: string; company?: string; location?: string; followers?: number; publicRepos?: number; createdAt?: string };
-export type AppUser = { email: string; name?: string; theme?: string; installId: string; version?: string; os?: string; specs?: PcSpecs; github?: GithubProfile; at: number };
+/** onboarded: false = signed in but has not finished the first-run setup yet; missing = older app versions, which only register after it. */
+export type AppUser = { email: string; name?: string; theme?: string; installId: string; version?: string; os?: string; specs?: PcSpecs; github?: GithubProfile; onboarded?: boolean; at: number };
 export type AppError = { kind: string; message: string; stack?: string; installId?: string; version?: string; os?: string; at: number };
 export type AppReport = { type: string; message: string; email?: string; name?: string; installId?: string; version?: string; os?: string; at: number };
 
